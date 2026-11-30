@@ -149,7 +149,7 @@ jobs:
           persist-credentials: false
 
       - name: Lint Markdown files
-        uses: DavidAnson/markdownlint-cli2-action@v25.0.0
+        uses: DavidAnson/markdownlint-cli2-action@v25.1.0
         with:
           globs: "**/*.md"
           config: ".markdownlint.jsonc"
@@ -217,7 +217,7 @@ jobs:
         if: ${{ always() &&
           (github.event_name == 'push' ||
           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)) }}
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: semgrep.sarif
 
@@ -340,14 +340,14 @@ jobs:
 
       - name: TruffleHog Secrets Scan (full)
         if: ${{ github.event_name != 'pull_request' }}
-        uses: trufflesecurity/trufflehog@v3.100.0
+        uses: trufflesecurity/trufflehog@v3.100.1
         with:
           path: ./
           extra_args: --results=verified,unknown
 
       - name: TruffleHog Secrets Scan (diff)
         if: ${{ github.event_name == 'pull_request' }}
-        uses: trufflesecurity/trufflehog@v3.100.0
+        uses: trufflesecurity/trufflehog@v3.100.1
         with:
           path: ./
           base: ${{ github.event.pull_request.base.sha }}

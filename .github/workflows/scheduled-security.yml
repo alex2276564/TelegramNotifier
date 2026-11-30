@@ -123,7 +123,7 @@ jobs:
             --error
 
       - name: Upload results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         if: ${{ always() }}
         with:
           sarif_file: semgrep.sarif

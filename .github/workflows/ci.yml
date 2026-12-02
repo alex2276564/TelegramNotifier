@@ -126,7 +126,7 @@ jobs:
           persist-credentials: false
 
       - name: Lint Links
-        uses: umbrelladocs/action-linkspector@v1.5.4
+        uses: umbrelladocs/action-linkspector@v1.5.5
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'github-check' }}
@@ -179,7 +179,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.x"
+          python-version: '3.14'
 
       - name: Setup Socket Firewall
         uses: socketdev/action@v1.3.2
@@ -249,13 +249,39 @@ jobs:
           strict-exit: true
           advanced-security: true
 
+  security-scan-kalascan:
+    name: 🔐 Security Scan KalaScan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run KalaScan
+        uses: wahidhendrawan/KalaScan@v1.27.0
+        with:
+          untrusted: "false"
+          target: .
+          fail_on_risk: "20"
+          base_ref: ${{ github.event_name == 'pull_request' && 'origin/main' || github.event.before }}
+
   security-scan-gh-actions-lockfile:
     name: 🔐 Security Scan GitHub Actions Lockfile
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Harden Runner
@@ -268,30 +294,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install gh-actions-lock extension
-        env:
-          RETRY_COUNT: 3
-          RETRY_DELAY: 30
-        run: |
-          for i in $(seq 1 "$RETRY_COUNT"); do
-            echo "Attempt $i of $RETRY_COUNT to install github/gh-actions-lock..."
-            if gh extension install github/gh-actions-lock; then
-              echo "Extension installed successfully!"
-              exit 0
-            fi
-
-            if [ "$i" -lt "$RETRY_COUNT" ]; then
-              echo "Installation failed. Waiting $RETRY_DELAY seconds before next attempt..."
-              sleep "$RETRY_DELAY"
-            fi
-          done
-
-          echo "Error: Failed to install extension after $RETRY_COUNT attempts."
-          exit 1
-
       - name: Verify GitHub Actions lockfile
-        run: |
-          gh actions-lock --verify
+        uses: github/gh-actions-lock@verify/v0.5.1
+
+  security-scan-gh-actions-lockfile-review:
+    name: 🔐 Security Scan GitHub Actions Lockfile Review
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Review GitHub Actions lockfile
+        uses: feresbr1/actions-lock-review@v1.0.1
 
   dependency-review:
     name: 🧩 Dependency Review (PR)
@@ -364,9 +386,9 @@ jobs:
         lint-php,
         lint-links,
         lint-markdown,
-        security-scan-semgrep,
-        security-scan-jactionlint,
+        security-scan-kalascan,
         security-scan-gh-actions-lockfile,
+        security-scan-gh-actions-lockfile-review,
         dependency-review,
         secrets-scan-trufflehog,
       ]
@@ -413,7 +435,9 @@ jobs:
         lint-markdown,
         security-scan-semgrep,
         security-scan-jactionlint,
+        security-scan-kalascan,
         security-scan-gh-actions-lockfile,
+        security-scan-gh-actions-lockfile-review,
         secrets-scan-trufflehog,
       ]
     runs-on: ubuntu-26.04

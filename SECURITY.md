@@ -55,6 +55,12 @@ be used to verify the integrity of the ZIP archive.
   - **Status:** **SHA-pinned via lockfile**
   - **Details:** Workflow files reference actions by version tag (required for Renovate's `minimumReleaseAge` cooldown), but the commit actually executed on the runner is pinned via `.github/workflows/actions.lock`, maintained automatically by Renovate (`gh-actions-lock`).
 
+### Lockfile review
+
+The `actions.lock` file is reviewed on every pull request and push and on a daily schedule by [actions-lock-review](https://github.com/feresbr1/actions-lock-review). It detects: repojacking, impostor commits, rollbacks, moved tags, fresh releases, outdated runtimes, archived actions, brand-new repos, unpinned container images, dropped workflows, invalid entries, new third-party actions, branch-locked entries, and refs that moved on.
+
+This provides a second layer of defense beyond the lockfile itself: even if an attacker compromises a tag or re-registers a repository name, the change is flagged before merge.
+
 ---
 
 ## Input sanitization
@@ -165,6 +171,12 @@ In practice, not all jobs currently run in `block` mode: most jobs use `egress-p
 ## Security scanning
 
 Security scans (SCA/SAST/IAST) covering the codebase, its dependencies, and the CI/GitHub Actions pipeline are run regularly: SCA/SAST checks are triggered automatically on every commit and on a daily schedule, while deeper IAST scans (using AI agents) are launched manually during major refactors or upon request.
+
+---
+
+## Malware & persistence scanning
+
+The repository is scanned for malware, backdoors, and persistence mechanisms using [KalaScan](https://github.com/wahidhendrawan/KalaScan) — a Rust-based scanner combining YARA/regex signatures, sandboxed execution with `strace` telemetry, and ATT&CK mapping. Scans run on every pull request and push and on a daily schedule.
 
 ---
 

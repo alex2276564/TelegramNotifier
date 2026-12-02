@@ -321,12 +321,11 @@
     // ================================================================
 
     {
-      "description": "🛠️ Temporarily skip umbrelladocs/action-linkspector v1.5.5 (broken release)",
+      "description": "🐍 Cap python-version at <3.15 — semgrep does not support Python 3.15 yet (https://github.com/semgrep/semgrep/pull/11987).",
       "matchManagers": ["github-actions"],
-      "matchPackageNames": [
-        "umbrelladocs/action-linkspector"
-      ],
-      "allowedVersions": "!/^v?1\\.5\\.5$/"
+      "matchDepNames": ["python"],
+      "matchDepTypes": ["uses-with"],
+      "allowedVersions": "<3.15"
     },
   ],
 

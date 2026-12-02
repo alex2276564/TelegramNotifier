@@ -4,8 +4,8 @@
 # Each entry suppresses ALL findings in the listed file.
 
 # False positive: telegramnotifier.php is a PrestaShop module that sends
-# server notifications to a Telegram admin chat and resolves player IP
-# to country for logging. It does NOT exfiltrate data.
+# server notifications to a Telegram admin chat and resolves IP to
+# country for logging. It does NOT exfiltrate data.
 #
 # Triggers:
 #   - exfiltration-service-endpoint: constructs Telegram Bot API URL

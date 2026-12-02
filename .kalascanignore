@@ -1,0 +1,17 @@
+# .kalascanignore
+#
+# False positives for KalaScan static analysis rules.
+# Each entry suppresses ALL findings in the listed file.
+
+# False positive: telegramnotifier.php is a PrestaShop module that sends
+# server notifications to a Telegram admin chat and resolves player IP
+# to country for logging. It does NOT exfiltrate data.
+#
+# Triggers:
+#   - exfiltration-service-endpoint: constructs Telegram Bot API URL
+#     (api.telegram.org/bot{token}/sendMessage) for sending notifications
+#   - ip-lookup-service: parses country name from public IP lookup API
+#     responses (freeipapi.com, ip-api.com, ipwho.is) for admin logging
+#   - hardcoded-ip-address: version string "1.0.10" or similar numeric
+#     pattern misidentified as an IP address
+telegramnotifier.php

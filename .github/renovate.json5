@@ -133,7 +133,47 @@
   // ================================================================
 
   "enabledManagers": [
-    "github-actions"          // GitHub Actions: .github/workflows/*.yml
+    "github-actions",         // GitHub Actions: .github/workflows/*.yml
+    "custom.regex"            // custom regex managers (SLSA versions in release.yml)
+  ],
+
+  // ================================================================
+  // 🔏 CUSTOM MANAGERS: SLSA versions in release.yml
+  // ================================================================
+  "customManagers": [
+    {
+      "description": "SLSA_ACTIONS_REF must always equal the tag in the slsa-framework/actions 'uses:' lines",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/release\\.ya?ml$/"],
+      "matchStrings": [
+        "SLSA_ACTIONS_REF:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "slsa-framework/actions",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "slsa-attester version (marked with a '# renovate:' comment)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/release\\.ya?ml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=github-releases\\s+depName=slsa-framework/attester\\s*\\r?\\n\\s*version:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "slsa-framework/attester",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "slsa-verifier version (marked with a '# renovate:' comment)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/release\\.ya?ml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=github-releases\\s+depName=slsa-framework/verifier\\s*\\r?\\n\\s*VERIFIER_VERSION:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "slsa-framework/verifier",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    }
   ],
 
   // ================================================================
@@ -327,6 +367,28 @@
       "matchDepTypes": ["uses-with"],
       "allowedVersions": "<3.15"
     },
+
+    // ================================================================
+    // 🔏 SLSA TOOLING: one grouped PR (this rule must stay LAST)
+    // ================================================================
+    // Overrides the generic "GitHub Actions" group so that the "uses:" lines
+    // (github-actions manager) and SLSA_ACTIONS_REF (custom manager) change in
+    // the SAME PR. If they ever diverge, the verify job fails before release.
+    {
+      "description": "🔏 SLSA tooling: grouped auto-merge",
+      "matchPackageNames": [
+        "slsa-framework/actions",
+        "slsa-framework/attester",
+        "slsa-framework/verifier"
+      ],
+      "groupName": "SLSA tooling",
+      "groupSlug": "slsa-tooling",
+      "commitMessagePrefix": "[SLSA] ",
+      "semanticCommits": "disabled",
+      "separateMajorMinor": false,
+      "separateMinorPatch": false,
+      "automerge": true
+    }
   ],
 
   // ================================================================

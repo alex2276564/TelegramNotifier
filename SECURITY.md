@@ -44,10 +44,23 @@ For **enterprise-grade security requirements**, use **commercially supported sol
 
 ## Supply chain security
 
-Every release is built via GitHub Actions with CI runner hardening enabled.
-Each release artifact ships with a **SLSA Build Level 3** provenance file
-and a **SHA-256 checksum** — both are published on the release page and can
-be used to verify the integrity of the ZIP archive.
+Official releases are built by GitHub Actions (not on a developer's computer) with
+CI runner hardening enabled, and ship with a **SHA-256 checksum** and signed
+**SLSA build provenance**, which `slsa-verifier` evaluates at Build Level 3. The
+provenance is signed by an independent workflow
+([slsa-framework/actions](https://github.com/slsa-framework/actions)), while the
+build itself runs in this repository's own workflow. It shows where the ZIP archive
+came from and that it was not altered afterwards, but it is not an isolated-builder
+guarantee and does not prove that the source, dependencies, or build process
+were free from compromise.
+
+Expected values when verifying (the full command is in each release's notes; only
+the signer tag changes between releases):
+
+- Repository: `github.com/alex2276564/TelegramNotifier`
+- Builder: `https://github.com/alex2276564/TelegramNotifier/.github/workflows/release.yml@refs/heads/main`
+- Signer: [`attest_actions.yml`](https://github.com/slsa-framework/actions/blob/main/.github/workflows/attest_actions.yml)
+  of `slsa-framework/actions`, at a release tag (`refs/tags/vX.Y.Z`)
 
 ### Dependency locking
 

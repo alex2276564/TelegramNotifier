@@ -1,24 +1,83 @@
 name: Release PrestaShop module
 
 # =============================================================================
+# SECURITY MODEL / TRUST BOUNDARIES
+# -----------------------------------------------------------------------------
+# SIGNER / OBSERVER (separate from this repository's workflow):
+#   - The reusable workflow slsa-framework/actions (attest_actions.yml, running
+#     slsa-attester) observes this run and signs the provenance in a job of
+#     its own.
+#   - The Sigstore certificate identifies that workflow at a pinned release
+#     tag. Consumers pin that identity when they verify.
+#   - This is a trust relationship, not an absolute guarantee: it also relies
+#     on GitHub Actions, Sigstore, and the slsa-framework/actions workflow and
+#     its dependencies.
+#
+# BUILDER (controlled by this repository):
+#   - The ZIP is assembled in the "build" job of THIS workflow. The attester
+#     only observes the run and attests the artifacts the build job uploaded.
+#     The provenance names this workflow as the builder (builder.id).
+#
+# WHAT VERIFICATION CHECKS:
+#   - The ZIP digest matches a subject of the signed provenance.
+#   - The provenance names the expected repository, branch and builder.
+#   - The signature matches the expected external signer identity.
+#   - The verifier evaluates its controls at the requested SLSA level.
+#
+# WHAT IT DOES NOT PROVE:
+#   - That the build was honest or that the source, build scripts and actions
+#     were safe. If any of them is compromised, the attester will faithfully
+#     sign the malicious output. The provenance also does not list every
+#     input of the build.
+#
+# MITIGATIONS IN THIS FILE:
+#   - Accidental releases from an unexpected ref are blocked (a guard against
+#     mistakes, NOT a security boundary: whoever can edit this workflow can
+#     remove the check; consumers verify the branch independently).
+#   - The attester release is pinned and verified against its own provenance.
+#   - The ZIP is verified against the provenance BEFORE anything is published.
+#   Recommended outside this file: rulesets/branch protection for the release
+#   branch and release tags, restricted permission to run releases (e.g. a
+#   protected environment), and reproducible builds.
+# =============================================================================
+
+# =============================================================================
 # WORKFLOW CONFIG
 # -----------------------------------------------------------------------------
-# MODULE_NAME — human-readable module name used for artifacts & releases.
-# MODULE_SLUG — file/folder slug used for packaging.
-# MODULE_DIR  — directory name inside the release archive.
-# ZIP_NAME    — final distributable archive name.
+# MODULE_NAME      - human-readable module name used for artifacts & releases.
+# MODULE_SLUG      - file/folder slug used for packaging.
+# MODULE_DIR       - directory name inside the release archive.
+# ZIP_NAME         - final distributable archive name.
+# RELEASE_BRANCH   - expected branch, checked by this workflow and by the
+#                    provenance verification. Repository protections must
+#                    enforce who can change and run releases.
+# SLSA_ACTIONS_REF - release tag of slsa-framework/actions. It MUST equal the
+#                    tag in the "uses:" lines below (provenance and verify
+#                    jobs): "uses:" cannot read env, so the tag is written in
+#                    several places. Renovate updates all of them in one PR
+#                    (see .github/renovate.json5). The tag is also part of the
+#                    signer identity recorded in the Sigstore certificate
+#                    (attest_actions.yml@refs/tags/<tag>). Never use a branch.
+#                    A commit SHA would also work, but the signer identity
+#                    would then be ...@<sha>, and the verify step and the
+#                    release notes would have to be changed accordingly.
+# VERIFIER_VERSION - slsa-verifier release used by the verify job.
 # =============================================================================
 env:
   MODULE_NAME: TelegramNotifier
   MODULE_SLUG: telegramnotifier
   MODULE_DIR: telegramnotifier
   ZIP_NAME: telegramnotifier.zip
+  RELEASE_BRANCH: main
+  SLSA_ACTIONS_REF: v0.2.3
+  # renovate: datasource=github-releases depName=slsa-framework/verifier
+  VERIFIER_VERSION: v0.1.2
 
 on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Release version (e.g. 1.0.0)"
+        description: "Release version (must match config.xml, e.g. 1.0.0)"
         required: true
         type: string
       release_notes:
@@ -30,9 +89,11 @@ permissions:
   contents: read
 
 # This workflow publishes a release, so an in-progress run must not be
-# canceled by a newer one (cancel-in-progress: false). The "-caller" suffix
-# keeps this group distinct from any group the SLSA reusable workflow below
-# builds from "${{ github.workflow }}" on its own side.
+# canceled by a newer one (cancel-in-progress: false). "queue: max" keeps
+# waiting runs queued instead of replacing the pending one. The "-caller"
+# suffix keeps this group distinct from any group the reusable workflow below
+# might build from "${{ github.workflow }}" on its own side (which would
+# deadlock). The group has no ref: a release is repository-wide.
 concurrency:
   group: ${{ github.workflow }}-caller
   cancel-in-progress: false
@@ -44,23 +105,45 @@ defaults:
 
 jobs:
   # ================================================================
-  # 🏗️ BUILD: build ZIP and compute SHA-256
+  # BUILD: build the ZIP and compute SHA-256
+  #
+  # The job name is deliberately the plain job id ("build"): the
+  # attester selects the jobs to watch by name (watch-jobs below).
   # ================================================================
   build:
-    name: 🏗️ Build module
+    name: build
     runs-on: ubuntu-26.04
     timeout-minutes: 20
 
     outputs:
       zip_name: ${{ steps.zip.outputs.zip_name }}
       sha256: ${{ steps.zip.outputs.sha256 }}
-      slsa_subjects: ${{ steps.subjects.outputs.subjects_b64 }}
+      provenance_name: ${{ steps.zip.outputs.provenance_name }}
 
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
+
+      # Guard against accidental releases from an unexpected ref and against
+      # invalid tag names (fails before the build). Not a security boundary:
+      # protect workflow changes and release permissions separately.
+      - name: Validate release inputs
+        env:
+          CURRENT_REF: ${{ github.ref }}
+          EXPECTED_REF: refs/heads/${{ env.RELEASE_BRANCH }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          if [ "$CURRENT_REF" != "$EXPECTED_REF" ]; then
+            echo "::error::Releases may only be run from $EXPECTED_REF (current: $CURRENT_REF)"
+            exit 1
+          fi
+          if [[ "$RELEASE_VERSION" == -* ]] ||
+             ! git check-ref-format "refs/tags/$RELEASE_VERSION"; then
+            echo "::error::Invalid release version / tag name: $RELEASE_VERSION"
+            exit 1
+          fi
 
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -162,29 +245,28 @@ jobs:
           fi
 
           ZIP_NAME=$(basename "$ZIP_FILE")
+          # The name ends up in file paths and release notes: keep it boring.
+          if [[ ! "$ZIP_NAME" =~ ^[A-Za-z0-9._+-]+\.zip$ ]]; then
+            echo "::error::Unexpected ZIP file name: $ZIP_NAME"
+            exit 1
+          fi
+
           SHA=$(sha256sum "$ZIP_FILE" | cut -d' ' -f1)
+          # Release asset name of the provenance: <zip name without .zip>.intoto.jsonl
+          PROVENANCE_NAME="${ZIP_NAME%.zip}.intoto.jsonl"
 
           {
             echo "zip_file=$ZIP_FILE"
             echo "zip_name=$ZIP_NAME"
             echo "sha256=$SHA"
+            echo "provenance_name=$PROVENANCE_NAME"
           } >> "$GITHUB_OUTPUT"
 
           echo "Built ZIP: $ZIP_FILE"
           echo "SHA-256 : $SHA"
 
-      - name: Build SLSA subjects (sha256sum → base64)
-        id: subjects
-        shell: bash
-        env:
-          ZIP_FILE: ${{ steps.zip.outputs.zip_file }}
-        run: |
-          set -euo pipefail
-          # sha256sum outputs lines in the following format: “<hash>  <filename>”
-          # base64 -w0 (GNU) → a single line without line breaks; on macOS, the fallback is used without -w0
-          SUBJECTS_B64=$(sha256sum "$ZIP_FILE" | base64 -w0 2>/dev/null || sha256sum "$ZIP_FILE" | base64)
-          echo "subjects_b64=$SUBJECTS_B64" >> "$GITHUB_OUTPUT"
-
+      # The attester collects the artifacts uploaded by the watched jobs and
+      # attests one subject per file inside each artifact.
       - name: Upload ZIP as workflow artifact
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -194,41 +276,70 @@ jobs:
           if-no-files-found: error
 
   # ================================================================
-  # 🔏 SLSA PROVENANCE (Generic SLSA3 generator)
+  # SLSA PROVENANCE (slsa-framework/actions, independent signer)
   #
-  # Hardening note:
-  # We cannot attach step-security/harden-runner to this job because it uses
-  # a reusable workflow via "uses:". GitHub does not allow injecting extra
-  # steps into a called reusable workflow, so any egress restrictions would
-  # need to be implemented in the upstream SLSA builder/generator workflow
-  # itself.
+  # The attester watches the "build" job and signs provenance for its
+  # artifacts inside the reusable workflow, so the Sigstore certificate
+  # identifies slsa-framework/actions (attest_actions.yml at the pinned
+  # tag) as the signer, independently of this repository's workflow.
+  # The provenance names THIS workflow as the builder.
+  #
+  # Notes:
+  # - watch-jobs MUST list only "build". By default the attester waits for
+  #   every sibling job, and "release" depends on this job (deadlock).
+  # - build-from-source MUST stay false. Its default (true) builds the
+  #   attester from the repository tip, unpinned and unverified.
+  # - The attester version is pinned explicitly: the reusable workflow
+  #   passes an empty "version" when none is given.
+  # - This workflow uses a release tag for the observer. The tag must match
+  #   SLSA_ACTIONS_REF. A SHA ref is also supported, but requires a matching
+  #   signer identity in verification and release instructions.
+  # - Once actions.lock gains reusable workflow support (planned, see
+  #   https://github.com/github/gh-actions-lock/issues/179), this tag will
+  #   be SHA-pinned via the lockfile, eliminating tag re-pointing risk.
+  # - harden-runner cannot be added to this job: GitHub does not allow
+  #   injecting steps into a called reusable workflow.
   # ================================================================
   provenance:
-    name: 🔏 SLSA Provenance (SLSA3)
+    name: provenance
     needs: build
 
     permissions:
-      actions: read
-      id-token: write # required for Sigstore/OIDC signing
-      contents: write # required to upload provenance as artifact
+      actions: read     # read the run's jobs and artifacts
+      id-token: write   # Sigstore keyless signing
+      contents: read
 
-    # SLSA generic generator: MUST be pinned to exact semver tag (vX.Y.Z)
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.3
     with:
-      # Base64-encoded sha256sum output ("<hash>  <filename>"), produced in the build job.
-      base64-subjects: ${{ needs.build.outputs.slsa_subjects }}
+      watch-jobs: build
+      timeout: 15m
+      collect-artifacts: true
+      expand-artifacts: true
+      artifacts-filter: module-zip
+      build-from-source: false
+      verify: true
+      # renovate: datasource=github-releases depName=slsa-framework/attester
+      version: v0.1.2
+      artifact-name: slsa-attestations
 
   # ================================================================
-  # 🚀 GITHUB RELEASE
+  # 🔎 VERIFY: check the provenance before anything is published
+  #
+  # The ZIP that will be released is verified against the signed
+  # provenance with the official slsa-verifier. If this job fails,
+  # nothing is published.
   # ================================================================
-  release:
-    name: 🚀 GitHub Release
-    needs: [build, provenance]
+  verify:
+    name: 🔎 Verify provenance
+    needs: [ build, provenance ]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     permissions:
-      contents: write
+      contents: read
+
+    outputs:
+      provenance_sha256: ${{ steps.files.outputs.provenance_sha256 }}
 
     steps:
       - name: Harden Runner
@@ -242,41 +353,130 @@ jobs:
           name: module-zip
           path: dist
 
-      - name: Download SLSA provenance artifact
+      - name: Download SLSA attestation artifact
         uses: actions/download-artifact@v8.0.2
         with:
-          name: ${{ needs.provenance.outputs['provenance-name'] }}
+          name: slsa-attestations
           path: slsa
 
-      - name: Extract SLSA provenance file
-        shell: bash
+      # The attestation file is located by pattern instead of a fixed name,
+      # so a rename upstream fails here (before release) with a clear message.
+      - name: Locate files to verify
+        id: files
         env:
           ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
-          mkdir -p dist
+          echo "=== downloaded files ==="
+          find dist slsa -type f
 
-          # Unpack any .tgz archives if present (builder-style artifacts)
-          shopt -s nullglob
-          for tgz in slsa/**/*.tgz slsa/*.tgz; do
-            echo "Unpacking $tgz"
-            tar -xzf "$tgz" -C slsa
-          done
+          zip_path="dist/$ZIP_NAME"
+          test -f "$zip_path" || { echo "::error::ZIP not found: $zip_path"; exit 1; }
 
-          # Look for either .slsa or .intoto.jsonl files
-          SLSA_FILE=$(find slsa -type f \( -name '*.slsa' -o -name '*.intoto.jsonl' \) | head -1)
-          if [ -z "$SLSA_FILE" ]; then
-            echo "::error::No provenance file (.slsa or .intoto.jsonl) found in 'slsa' directory"
-            find slsa -maxdepth 3 -type f || true
+          actual_sha256=$(sha256sum "$zip_path" | cut -d' ' -f1)
+          if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::ZIP checksum differs from the build job output"
             exit 1
           fi
 
-          # Copy it next to the ZIP file and give it a stable, user-friendly name
-          cp -- "$SLSA_FILE" "dist/${ZIP_NAME}.build.slsa"
-          echo "Provenance copied to dist/${ZIP_NAME}.build.slsa"
+          mapfile -t found < <(find slsa -type f -name 'provenance.intoto.json*')
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one provenance.intoto.json* file, found ${#found[@]}"
+            exit 1
+          fi
+
+          provenance_sha256="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+
+          {
+            echo "zip_path=$zip_path"
+            echo "attestation_path=${found[0]}"
+            echo "provenance_sha256=$provenance_sha256"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify SLSA build provenance
+        uses: slsa-framework/actions/verify/build@v0.2.3
+        with:
+          attestation: ${{ steps.files.outputs.attestation_path }}
+          artifacts: ${{ steps.files.outputs.zip_path }}
+          expected-source: github.com/${{ github.repository }}
+          expected-branch: ${{ env.RELEASE_BRANCH }}
+          # The builder is this very workflow (as run from the release branch).
+          trusted-builders: |
+            https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/${{ env.RELEASE_BRANCH }}
+          # The signer is the independent attest_actions.yml at the pinned tag.
+          signer: |
+            sigstore::https://token.actions.githubusercontent.com::https://github.com/slsa-framework/actions/.github/workflows/attest_actions.yml@refs/tags/${{ env.SLSA_ACTIONS_REF }}
+          require-signatures: true
+          level: 3
+          version: ${{ env.VERIFIER_VERSION }}
+
+  # ================================================================
+  # 🚀 GITHUB RELEASE
+  # ================================================================
+  release:
+    name: 🚀 GitHub Release
+    needs: [ build, verify ]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+      
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Download module ZIP
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: module-zip
+          path: dist
+
+      - name: Download SLSA attestation artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: slsa-attestations
+          path: slsa
+
+      # The provenance is published as <zip name>.intoto.jsonl. The verifier
+      # accepts any file name, so the name only has to be easy to recognize.
+      - name: Prepare release files
+        env:
+          ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+          PROVENANCE_NAME: ${{ needs.build.outputs.provenance_name }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          EXPECTED_PROVENANCE_SHA256: ${{ needs.verify.outputs.provenance_sha256 }}
+        run: |
+          set -euo pipefail
+
+          test -f "dist/$ZIP_NAME" || { echo "::error::ZIP not found: dist/$ZIP_NAME"; exit 1; }
+
+          actual_sha256=$(sha256sum "dist/$ZIP_NAME" | cut -d' ' -f1)
+          if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::ZIP checksum differs from the build job output"
+            exit 1
+          fi
+
+          mapfile -t found < <(find slsa -type f -name 'provenance.intoto.json*')
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one provenance.intoto.json* file, found ${#found[@]}"
+            find slsa -type f
+            exit 1
+          fi
+
+          actual_provenance_sha256="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ "$actual_provenance_sha256" != "$EXPECTED_PROVENANCE_SHA256" ]; then
+            echo "::error::Provenance differs from the file verified in the verify job"
+            exit 1
+          fi
+
+          cp -- "${found[0]}" "dist/$PROVENANCE_NAME"
 
           echo "=== dist contents ==="
-          ls -R dist
+          ls -l dist
 
       - name: Create GitHub Release
         # zizmor: softprops/action-gh-release is intentionally used over
@@ -288,6 +488,8 @@ jobs:
           # in the "release_version" input (e.g. "1.0.9").
           tag_name: ${{ inputs.release_version }}
           name: ${{ inputs.release_version }}
+          # Used when creating a new tag; an existing tag is not moved.
+          target_commitish: ${{ github.sha }}
           body: |
             ${{ inputs.release_notes }}
 
@@ -300,9 +502,14 @@ jobs:
 
             After downloading the ZIP from this release, run:
 
-            **Linux / macOS:**
+            **Linux:**
             ```bash
             sha256sum ${{ needs.build.outputs.zip_name }}
+            ```
+
+            **macOS:**
+            ```bash
+            shasum -a 256 ${{ needs.build.outputs.zip_name }}
             ```
 
             **Windows (PowerShell):**
@@ -311,7 +518,6 @@ jobs:
             ```
 
             Expected output:
-
             ```text
             ${{ needs.build.outputs.sha256 }}  ${{ needs.build.outputs.zip_name }}
             ```
@@ -323,36 +529,74 @@ jobs:
 
             ### 2. Verify SLSA provenance (supply-chain integrity)
 
-            This project publishes SLSA Build Level 3 provenance for the ZIP.
-            Advanced users can verify that the ZIP was built by this repository's
-            GitHub Actions workflow without tampering.
+            This release includes signed SLSA Build Level 3 provenance. It lets
+            you check that this ZIP is the file produced by this repository's
+            [GitHub Actions release workflow](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            (not built on a developer's computer) from commit
+            [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
+            on branch `${{ env.RELEASE_BRANCH }}`, and that it was not swapped or
+            modified afterwards. The record is signed by an independent party:
+            the SLSA project's
+            [attest_actions.yml](https://github.com/slsa-framework/actions/blob/${{ env.SLSA_ACTIONS_REF }}/.github/workflows/attest_actions.yml)
+            workflow from [slsa-framework/actions](https://github.com/slsa-framework/actions),
+            not by this repository.
 
-            #### 2.1. Download both:
-               - `${{ needs.build.outputs.zip_name }}`
-               - `${{ needs.build.outputs.zip_name }}.build.slsa`
+            This helps detect an altered or substituted ZIP. It does not guarantee
+            that the source code, dependencies or build process were free from
+            compromise.
 
-            #### 2.2. Install \`slsa-verifier\`
+            #### 2.1. Download
 
-            Option A — via Go:
+            - `${{ needs.build.outputs.zip_name }}`
+            - `${{ needs.build.outputs.provenance_name }}`
+
+            #### 2.2. Get `slsa-verifier`
+
+            **Option A — prebuilt binary:**
+
+            Download a binary for your operating system and architecture from:
+
+            https://github.com/slsa-framework/verifier/releases
+
+            Make it executable if necessary and put it on your `PATH`, or run
+            it directly using its downloaded filename.
+
+            If your security requirements demand an independently verified tool,
+            verify the downloaded binary against its release provenance before use.
+
+            **Option B — install with Go:**
 
             ```bash
-            go install github.com/slsa-framework/slsa-verifier/v2/cmd/slsa-verifier@latest
+            go install github.com/slsa-framework/verifier@latest
             ```
 
-            Option B — prebuilt binaries:
+            Make sure your Go binary directory is on your `PATH`.
 
-            1. Go to: https://github.com/slsa-framework/slsa-verifier/releases/latest
-            2. Download the binary for your OS
-            3. Put it into your \$PATH and make it executable
-
-            #### 2.3. Run:
+            #### 2.3. Verify the ZIP
 
             ```bash
-            slsa-verifier verify-artifact \
-              ${{ needs.build.outputs.zip_name }} \
-              --provenance-path ${{ needs.build.outputs.zip_name }}.build.slsa \
-              --source-uri github.com/${{ github.repository }}
+            slsa-verifier build ${{ needs.build.outputs.provenance_name }} ${{ needs.build.outputs.zip_name }} \
+              --param expected_source:github.com/${{ github.repository }} \
+              --param expected_branch:${{ env.RELEASE_BRANCH }} \
+              --param 'trusted_builders:[https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/${{ env.RELEASE_BRANCH }}]' \
+              --signer 'sigstore::https://token.actions.githubusercontent.com::https://github.com/slsa-framework/actions/.github/workflows/attest_actions.yml@refs/tags/${{ env.SLSA_ACTIONS_REF }}' \
+              --require-signatures \
+              --level 3 \
+              -v
             ```
+
+            **Important:**
+
+            - Use the `--param` and `--signer` values exactly as shown. The
+              `--signer` value contains the tag of the signing workflow used for
+              **this** release, and other releases may use a different tag.
+              How you invoke `slsa-verifier` itself (binary name or path) may
+              differ depending on how you installed it.
+            - Verification is only as trustworthy as the expected values you
+              compare against. These notes are published next to the ZIP, so
+              someone who could replace the ZIP could also edit this text. Check
+              that the repository, the builder workflow and the signer
+              [slsa-framework/actions](https://github.com/slsa-framework/actions) match what you expect.
 
             If verification fails, **do not trust this file** and open an issue:
             https://github.com/${{ github.repository }}/issues
@@ -360,5 +604,5 @@ jobs:
             </details>
           files: |
             dist/${{ needs.build.outputs.zip_name }}
-            dist/${{ needs.build.outputs.zip_name }}.build.slsa
+            dist/${{ needs.build.outputs.provenance_name }}
           fail_on_unmatched_files: true

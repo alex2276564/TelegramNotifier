@@ -89,10 +89,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.14.10'
+          python-version: '3.14.11'
 
       - name: Setup Socket Firewall
-        uses: socketdev/action@v1.3.2
+        uses: socketdev/action@v1.4.0
         with:
           mode: firewall-free
 
@@ -123,7 +123,7 @@ jobs:
             --error
 
       - name: Upload results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@v4.39.6
         if: ${{ always() }}
         with:
           sarif_file: semgrep.sarif
@@ -197,7 +197,7 @@ jobs:
           persist-credentials: false
 
       - name: Run jactionlint (pedantic + online + strict exit)
-        uses: jdx/jactionlint@v2.7.0
+        uses: jdx/jactionlint@v2.7.1
         with:
           profile: pedantic
           online: strict

@@ -10,11 +10,11 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'davidanson/markdownlint-cli2-action@v25.1.0'
         - 'feresbr1/actions-lock-review@v1.0.1'
-        - 'github/codeql-action@v4.39.5'
+        - 'github/codeql-action@v4.39.6'
         - 'github/gh-actions-lock@verify/v0.5.1'
-        - 'jdx/jactionlint@v2.7.0'
+        - 'jdx/jactionlint@v2.7.1'
         - 'shivammathur/setup-php@2.40.0'
-        - 'socketdev/action@v1.3.2'
+        - 'socketdev/action@v1.4.0'
         - 'step-security/harden-runner@v2.24.0'
         - 'step-security/setup-bun@v2.2.0'
         - 'trufflesecurity/trufflehog@v3.100.1'
@@ -31,15 +31,15 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
         - 'feresbr1/actions-lock-review@v1.0.1'
-        - 'github/codeql-action@v4.39.5'
+        - 'github/codeql-action@v4.39.6'
         - 'github/gh-actions-lock@verify/v0.5.1'
-        - 'jdx/jactionlint@v2.7.0'
-        - 'socketdev/action@v1.3.2'
+        - 'jdx/jactionlint@v2.7.1'
+        - 'socketdev/action@v1.4.0'
         - 'step-security/harden-runner@v2.24.0'
         - 'wahidhendrawan/kalascan@v1.27.0'
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'
-        - 'github/codeql-action@v4.39.5'
+        - 'github/codeql-action@v4.39.6'
         - 'ossf/scorecard-action@v2.6.0'
         - 'step-security/harden-runner@v2.24.0'
 dependencies:
@@ -110,9 +110,9 @@ dependencies:
         commit: 'sha1-9b3254085494b55a0f7c4c2b3d2d52cc712ce370'
         owner_id: 9919
         repo_id: 259445878
-    'github/codeql-action@v4.39.5':
-        ref: 'v4.39.5'
-        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+    'github/codeql-action@v4.39.6':
+        ref: 'v4.39.6'
+        commit: 'sha1-819595899d1cfe1cc8699600736abce75d59edb3'
         owner_id: 9919
         repo_id: 259445878
     'github/gh-actions-lock@verify/v0.5.1':
@@ -120,9 +120,9 @@ dependencies:
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
         owner_id: 9919
         repo_id: 1217640442
-    'jdx/jactionlint@v2.7.0':
-        ref: 'v2.7.0'
-        commit: 'sha1-1342457921f4894b882889c5beaa42ff39d417e4'
+    'jdx/jactionlint@v2.7.1':
+        ref: 'v2.7.1'
+        commit: 'sha1-78d575f30adb2ba976bff105df28d1c152f2b14e'
         owner_id: 216188
         repo_id: 1404951382
         uses:
@@ -149,9 +149,9 @@ dependencies:
         repo_id: 1024553556
         uses:
             - 'carabiner-dev/actions@2f56fd66c5ef961f72bca3dbacbbfbd9acc717ee'
-    'socketdev/action@v1.3.2':
-        ref: 'v1.3.2'
-        commit: 'sha1-ba6de6cc0565af1f42295590380973573297e31f'
+    'socketdev/action@v1.4.0':
+        ref: 'v1.4.0'
+        commit: 'sha1-9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6'
         owner_id: 69326764
         repo_id: 1062160583
     'softprops/action-gh-release@v3.0.5':

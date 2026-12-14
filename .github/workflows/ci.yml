@@ -57,7 +57,7 @@ jobs:
           bun-version: 1.4.5
 
       - name: Setup Socket Firewall
-        uses: socketdev/action@v1.3.2
+        uses: socketdev/action@v1.4.0
         with:
           mode: firewall-free
 
@@ -179,10 +179,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.14.10'
+          python-version: '3.14.11'
 
       - name: Setup Socket Firewall
-        uses: socketdev/action@v1.3.2
+        uses: socketdev/action@v1.4.0
         with:
           mode: firewall-free
 
@@ -217,7 +217,7 @@ jobs:
         if: ${{ always() &&
           (github.event_name == 'push' ||
           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)) }}
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@v4.39.6
         with:
           sarif_file: semgrep.sarif
 
@@ -242,7 +242,7 @@ jobs:
           persist-credentials: false
 
       - name: Run jactionlint (pedantic + online + strict exit)
-        uses: jdx/jactionlint@v2.7.0
+        uses: jdx/jactionlint@v2.7.1
         with:
           profile: pedantic
           online: strict

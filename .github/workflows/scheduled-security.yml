@@ -123,7 +123,7 @@ jobs:
             --error
 
       - name: Upload results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4.39.6
+        uses: github/codeql-action/upload-sarif@v4.39.7
         if: ${{ always() }}
         with:
           sarif_file: semgrep.sarif
@@ -197,7 +197,7 @@ jobs:
           persist-credentials: false
 
       - name: Run jactionlint (pedantic + online + strict exit)
-        uses: jdx/jactionlint@v2.7.1
+        uses: jdx/arbitre@v3.0.0
         with:
           profile: pedantic
           online: strict
